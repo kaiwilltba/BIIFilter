@@ -1,0 +1,148 @@
+/* ============================================================
+   Blur & Censor (Universal) — стили контент-скрипта
+   Классы навешиваются на элементы страницы (img, video, iframe,
+   обёртки превью и т.п.) через scripts/content.js
+   ============================================================ */
+
+/* ---------- Режим блюра ---------- */
+.bc-blur {
+  filter: blur(var(--bc-blur-radius, 18px)) !important;
+  transition: filter 0.25s ease !important;
+}
+
+/* Блюр "пока не наведёшь" — класс-родитель управляет потомком,
+   чтобы можно было размывать фон карточки целиком */
+.bc-blur-parent {
+  --bc-blur-radius: 18px;
+}
+.bc-blur-parent .bc-blur-target {
+  filter: blur(var(--bc-blur-radius, 18px)) !important;
+  transition: filter 0.25s ease !important;
+}
+.bc-blur-parent.bc-reveal-on-hover:hover .bc-blur-target {
+  filter: blur(0) !important;
+}
+
+/* ---------- Режим цензуры (полная скрытие элемента от глаз) ---------- */
+/* Вариант 1: элемент полностью исчезает, но место сохраняется */
+.bc-censor-hidden {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Вариант 2: вместо элемента — заглушка («чёрная плашка» / пиксель-мозаика) */
+.bc-censor-block {
+  position: relative !important;
+  overflow: hidden !important;
+}
+.bc-censor-block > * {
+  visibility: hidden !important;
+}
+.bc-censor-block::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2147483000;
+  background:
+    repeating-conic-gradient(#000 0% 25%, #111 0% 50%) 0 0 / 24px 24px;
+  display: flex;
+}
+.bc-censor-block::after {
+  content: "CENSORED";
+  position: absolute;
+  inset: 0;
+  z-index: 2147483001;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font: 700 clamp(12px, 3vw, 28px)/1 monospace;
+  letter-spacing: 0.35em;
+  text-shadow: 0 0 6px #000;
+  background: rgba(0, 0, 0, 0.55);
+  mix-blend-mode: normal;
+}
+
+/* Без надписи, просто чёрная плашка */
+.bc-censor-block.bc-solid::after {
+  content: none;
+}
+.bc-censor-block.bc-solid::before {
+  background: #000;
+}
+
+/* ---------- Режим выбора (pick mode) ---------- */
+.bc-picking,
+.bc-picking * {
+  cursor: crosshair !important;
+}
+
+.bc-pick-highlight {
+  outline: 3px dashed #ff3ea5 !important;
+  outline-offset: -3px !important;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* Подсказка режима выбора */
+#bc-pick-banner {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  background: #1b1b22;
+  color: #fff;
+  border: 1px solid #ff3ea5;
+  border-radius: 999px;
+  padding: 8px 18px;
+  font: 600 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  user-select: none;
+  pointer-events: auto;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+#bc-pick-banner button {
+  all: unset;
+  cursor: pointer;
+  background: #ff3ea5;
+  color: #fff;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+#bc-pick-banner button:hover {
+  background: #e02f90;
+}
+
+/* ---------- Кнопка «снять эффект» на самом элементе ---------- */
+.bc-unstyle-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2147483646;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font: 700 14px/1 system-ui, sans-serif;
+  cursor: pointer;
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+.bc-effect-wrap:hover > .bc-unstyle-btn {
+  display: flex;
+}
+
+/* Обёртка, которую расширение создаёт вокруг целевого элемента,
+   когда нельзя применить фильтр напрямую (iframe и пр.) */
+.bc-effect-wrap {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
