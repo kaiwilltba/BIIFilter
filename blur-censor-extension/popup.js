@@ -11,6 +11,11 @@ const DEFAULTS = {
   revealOnHover: true,
   autoTargets: true,
   pickWholeElement: false,
+  orientationFilter: true,
+  targetOrientation: "vertical",
+  aspectVerticalMax: 0.95,
+  aspectHorizontalMin: 1.05,
+  minAutoArea: 20000,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +31,8 @@ async function load() {
   $("enabled").checked = s.enabled;
   $("autoTargets").checked = s.autoTargets;
   $("pickWholeElement").checked = s.pickWholeElement;
+  $("orientationFilter").checked = s.orientationFilter;
+  $("targetOrientation").value = s.targetOrientation;
   return s;
 }
 
@@ -37,6 +44,11 @@ async function save() {
     revealOnHover: $("revealOnHover").checked,
     autoTargets: $("autoTargets").checked,
     pickWholeElement: $("pickWholeElement").checked,
+    orientationFilter: $("orientationFilter").checked,
+    targetOrientation: $("targetOrientation").value,
+    aspectVerticalMax: DEFAULTS.aspectVerticalMax,
+    aspectHorizontalMin: DEFAULTS.aspectHorizontalMin,
+    minAutoArea: DEFAULTS.minAutoArea,
   };
   await chrome.storage.sync.set({ bcSettings: s });
 
@@ -62,9 +74,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     $("blurRadiusVal").textContent = $("blurRadius").value + "px";
   });
 
-  ["mode", "blurRadius", "revealOnHover", "enabled", "autoTargets", "pickWholeElement"].forEach(
-    (id) => $(id).addEventListener("change", save)
-  );
+  [
+    "mode", "blurRadius", "revealOnHover", "enabled", "autoTargets",
+    "pickWholeElement", "orientationFilter", "targetOrientation",
+  ].forEach((id) => $(id).addEventListener("change", save));
   $("blurRadius").addEventListener("change", save);
 
   $("startPick").addEventListener("click", async () => {
