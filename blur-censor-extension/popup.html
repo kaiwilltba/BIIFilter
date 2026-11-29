@@ -95,6 +95,28 @@
     </label>
   </fieldset>
 
+  <fieldset>
+    <legend>Фильтр ориентации (авто)</legend>
+    <label class="row">
+      Блюрить автоматически не всё подряд
+      <input type="checkbox" id="orientationFilter" />
+    </label>
+    <label class="row">
+      Какие видео закрывать автоматически
+      <select id="targetOrientation">
+        <option value="vertical">Только вертикальные (Shorts/Reels/TikTok)</option>
+        <option value="horizontal">Только горизонтальные</option>
+        <option value="any">Любые (старое поведение)</option>
+      </select>
+    </label>
+    <p class="hint">
+      Горизонтальные видео без триггеров автоправила больше не трогают.
+      Триггер-слова в alt/title (например, «ампутация») закрывают элемент
+      независимо от ориентации — список в <code>TRIGGER_WORDS</code>
+      (scripts/content.js). Ручной выбор элемента работает для любых видео.
+    </p>
+  </fieldset>
+
   <button id="startPick">Выбрать элемент на странице…</button>
   <button id="clearAll" class="secondary">Снять эффекты с этой страницы</button>
 

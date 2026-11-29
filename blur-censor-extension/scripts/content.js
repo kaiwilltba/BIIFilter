@@ -45,7 +45,128 @@
     revealOnHover: true, // показывать оригинал при наведении
     autoTargets: true, // применять автоправила для известных сайтов
     pickWholeElement: false, // в режиме выбора брать любой элемент, а не только медиа
+
+    /* --- Фильтр «только вертикальные» (Shorts/Reels/TikTok) ---
+     * Проблема ранних версий: автоправила блюрили ВСЕ горизонтальные
+     * видео/превью, даже без триггеров. Теперь по умолчанию автоэффект
+     * применяется только к вертикальному контенту (aspect < 1), а
+     * горизонтальный остаётся чистым — его можно закрыть вручную
+     * (pick-mode / контекстное меню). */
+    orientationFilter: true,
+    targetOrientation: "vertical", // "vertical" | "horizontal" | "any"
+    aspectVerticalMax: 0.95, // w/h <= значения => вертикальный
+    aspectHorizontalMin: 1.05, // w/h >= значения => горизонтальный
+    minAutoArea: 20000, // px^2 — мелкие иконки/аватарки автоправила не трогают
   };
+
+  /* ----------------------------------------------------------
+   * Триггер-слова (BII-фобия и смежные триггеры). Если в alt,
+   * aria-label или title элемента есть такое слово — эффект
+   * применяется независимо от ориентации (предосторожность).
+   * Список легко отредактировать/дополнить под себя.
+   * -------------------------------------------------------- */
+  const TRIGGER_WORDS = [
+    // ru
+    "ампут", "инвалид", "калека", "кукол", "протез", "коляск",
+    "уродств", "деформ", "без руки", "без ноги", "нет руки", "нет ноги",
+    "изувеч", "ранен", "ожог", "мутант", "челюст",
+    // en
+    "amput", "disabled", "crutch", "prosthe", "wheelchair",
+    "deform", "disfigure", "stump", "one-arm", "missing arm",
+    "missing limb", "no limbs", "war wound", "burn surv",
+  ];
+
+  function hasTriggerWords(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const text = [
+      el.getAttribute && el.getAttribute("alt"),
+      el.getAttribute && el.getAttribute("aria-label"),
+      el.getAttribute && el.getAttribute("title"),
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    if (!text) return false;
+    return TRIGGER_WORDS.some((w) => text.includes(w));
+  }
+
+  /* ----------------------------------------------------------
+   * Ориентация элемента
+   * -------------------------------------------------------- */
+
+  /** Интринсивные размеры img (нативное разрешение, а не растянутый CSS) */
+  function intrinsicSize(el) {
+    const tag = el.tagName ? el.tagName.toLowerCase() : "";
+    if (tag === "img") {
+      if (el.naturalWidth > 0 && el.naturalHeight > 0) {
+        return { w: el.naturalWidth, h: el.naturalHeight };
+      }
+      // srcset ещё не загружен — пробуем дождаться
+      return null;
+    }
+    if (tag === "video") {
+      if (el.videoWidth > 0 && el.videoHeight > 0) {
+        return { w: el.videoWidth, h: el.videoHeight };
+      }
+      return null;
+    }
+    return null; // div/iframe — используем getBoundingClientRect
+  }
+
+  /**
+   * Возвращает "vertical" | "horizontal" | "square" | "unknown".
+   * unknown — размеры ещё не определены (например, картинка грузится).
+   */
+  function orientationOf(el) {
+    let w = 0, h = 0;
+    const intr = intrinsicSize(el);
+    if (intr) {
+      w = intr.w; h = intr.h;
+    } else {
+      // Для карточки-контейнера: если внутри один img/video — берём его нативные размеры
+      const inner = el.querySelector && el.querySelector("img, video");
+      const ii = inner ? intrinsicSize(inner) : null;
+      if (ii) {
+        w = ii.w; h = ii.h;
+      } else {
+        const r = el.getBoundingClientRect();
+        w = r.width; h = r.height;
+      }
+    }
+    if (!(w > 0) || !(h > 0)) return "unknown";
+    const ar = w / h;
+    if (ar <= settings.aspectVerticalMax) return "vertical";
+    if (ar >= settings.aspectHorizontalMin) return "horizontal";
+    return "square";
+  }
+
+  /**
+   * Главный фильтр автоправил: стоит ли применять эффект к элементу
+   * автоматически. Ручные действия (pick-mode, контекстное меню)
+   * этот фильтр НЕ проверяют — пользователь решает сам.
+   */
+  function shouldAutoApply(el) {
+    if (hasTriggerWords(el)) return true; // триггер в alt/title — закрываем всегда
+    if (!settings.orientationFilter) return true;
+
+    const orient = orientationOf(el);
+    if (orient === "unknown") return "pending"; // подождём загрузки и решим позже
+
+    // Мелкие элементы (иконки, аватарки) не трогаем ни при какой ориентации
+    const r = el.getBoundingClientRect();
+    if (r.width * r.height < settings.minAutoArea && orient !== "vertical") {
+      return false;
+    }
+
+    switch (settings.targetOrientation) {
+      case "vertical":
+        return orient === "vertical";
+      case "horizontal":
+        return orient === "horizontal";
+      default: // "any"
+        return true;
+    }
+  }
 
   /* ----------------------------------------------------------
    * Автоправила: селекторы типичных превью/обложек для популярных
@@ -297,6 +418,28 @@
       .forEach((el) => clearEffect(el));
   }
 
+  /**
+   * Снимает только эффекты, наложенные автоправилами (не сохранённые
+   * пользователем вручную). Используется при смене фильтра ориентации,
+   * чтобы случайно не удалить ручные «закрытия».
+   */
+  async function clearAutoEffectsOnly() {
+    const key = "bcRules:" + location.hostname;
+    const data = await new Promise((resolve) =>
+      chrome.storage.sync.get({ [key]: [] }, resolve)
+    );
+    const manualSelectors = new Set((data[key] || []).map((r) => r.selector));
+    document
+      .querySelectorAll(
+        `.${CLS.wrap}, .${CLS.blur}, .${CLS.blurParent}, .${CLS.censorBlock}, .${CLS.censorHidden}`
+      )
+      .forEach((el) => {
+        const sel = buildSelector(el);
+        if (sel && manualSelectors.has(sel)) return; // ручное правило — не трогаем
+        clearEffect(el);
+      });
+  }
+
   function ensureUnstyleButton(el) {
     if (el.querySelector(`:scope > .${CLS.unstyleBtn}`)) return;
     const btn = document.createElement("button");
@@ -334,21 +477,48 @@
     });
   }
 
+  /** Элементы, чья ориентация ещё неизвестна (картинка грузится) */
+  const pendingEls = new Set();
+
+  function autoApplyOne(el, mode) {
+    if (el.classList.contains(CLS.wrap)) return;
+    const decision = shouldAutoApply(el);
+    if (decision === true) {
+      applyEffectSilently(el, mode);
+      pendingEls.delete(el);
+    } else if (decision === "pending") {
+      pendingEls.add(el);
+      // Когда картинка досрочно загрузится — перепроверим
+      if (el.tagName === "IMG") {
+        el.addEventListener(
+          "load",
+          () => {
+            if (pendingEls.has(el)) autoApplyOne(el, mode);
+          },
+          { once: true }
+        );
+      }
+    }
+  }
+
   function applyAutoRules() {
     if (!settings.enabled || !settings.autoTargets) return;
 
-    // Правила для текущего сайта из встроенного списка
+    // Правила для текущего сайта из встроенного списка.
+    // ВАЖНО: эффект применяется только если элемент проходит фильтр
+    // shouldAutoApply() — по умолчанию это вертикальные видео/Shorts
+    // либо элементы с триггер-словами. Горизонтальные превью без
+    // триггеров НЕ блюрятся автоматически.
     for (const site of SITE_RULES) {
       if (!matchSiteRules(site.hosts)) continue;
       if (site.generic && !hasSpecificRules()) continue;
       site.selectors.forEach((sel) => {
-        safeQueryAll(sel).forEach((el) => {
-          if (!el.classList.contains(CLS.wrap)) applyEffectSilently(el, "blur");
-        });
+        safeQueryAll(sel).forEach((el) => autoApplyOne(el, "blur"));
       });
     }
 
-    // Пользовательские сохранённые правила
+    // Пользовательские сохранённые правила применяются всегда —
+    // пользователь сам решил закрыть этот элемент вручную ранее.
     const key = "bcRules:" + location.hostname;
     chrome.storage.sync.get({ [key]: [] }, (data) => {
       (data[key] || []).forEach((r) => {
@@ -357,6 +527,17 @@
         });
       });
     });
+  }
+
+  /** Повторная проверка элементов, дожидавшихся загрузки изображений */
+  function recheckPending() {
+    for (const el of Array.from(pendingEls)) {
+      if (!el.isConnected) {
+        pendingEls.delete(el);
+        continue;
+      }
+      autoApplyOne(el, "blur");
+    }
   }
 
   function hasSpecificRules() {
@@ -397,7 +578,11 @@
       }
       if (needApply) break;
     }
-    if (needApply) applyAutoRules();
+    if (needApply) {
+      applyAutoRules();
+      // возможно, у каких-то «ожидающих» картинок появились размеры
+      recheckPending();
+    }
   });
 
   /* ----------------------------------------------------------
@@ -518,12 +703,25 @@
         sendResponse({ ok: true });
         break;
 
-      case "bc:settings-updated":
+      case "bc:settings-updated": {
+        const prev = { ...settings };
         settings = { ...DEFAULT_SETTINGS, ...(msg.settings || {}) };
-        clearAllOnPage();
+        const filterChanged =
+          prev.orientationFilter !== settings.orientationFilter ||
+          prev.targetOrientation !== settings.targetOrientation ||
+          prev.aspectVerticalMax !== settings.aspectVerticalMax ||
+          prev.aspectHorizontalMin !== settings.aspectHorizontalMin;
+        if (filterChanged) {
+          // При смене фильтра ориентации снимаем только АВТОМАТИЧЕСКИ
+          // наложенные эффекты (ручные, сохранённые пользователем, остаются).
+          clearAutoEffectsOnly();
+        } else {
+          clearAllOnPage();
+        }
         applyAutoRules();
         sendResponse({ ok: true });
         break;
+      }
 
       case "bc:ping":
         sendResponse({ ok: true, url: location.href });
@@ -543,7 +741,17 @@
       subtree: true,
     });
 
-    // Повторно прогоняем правила при ленивой подгрузке (редко, но метко)
+    // Картинки догружаются после document_idle — периодически
+    // перепроверяем элементы, чья ориентация была неизвестна.
+    let checks = 0;
+    const pendingTimer = setInterval(() => {
+      if (pendingEls.size === 0 && ++checks > 12) {
+        clearInterval(pendingTimer);
+        return;
+      }
+      recheckPending();
+    }, 1000);
+
     window.addEventListener("load", () => setTimeout(applyAutoRules, 500));
   }
 
